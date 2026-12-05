@@ -28,6 +28,31 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: 'stable' # 'beta', 'dev', 'alpha', default to: 'stable'
+
+      # Pre-install the NDK Flutter expects. Letting Gradle download it on
+      # demand fails the build outright when the download is truncated
+      # ("Error reading Zip content"), so install it here with retries.
+      - name: Install Android NDK
+        run: |
+          NDK_VERSION=$(sed -n 's/.*val ndkVersion: String = "\([^"]*\)".*/\1/p' \
+            "$FLUTTER_ROOT/packages/flutter_tools/gradle/src/main/kotlin/FlutterExtension.kt")
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error::Could not determine Flutter's default NDK version"
+            exit 1
+          fi
+          echo "Installing NDK $NDK_VERSION"
+          for attempt in 1 2 3; do
+            rm -rf "$ANDROID_HOME/ndk/$NDK_VERSION"
+            if sdkmanager --install "ndk;$NDK_VERSION" > /dev/null \
+              && [ -f "$ANDROID_HOME/ndk/$NDK_VERSION/source.properties" ]; then
+              exit 0
+            fi
+            echo "NDK install attempt $attempt failed, retrying"
+            sleep 10
+          done
+          echo "::error::Failed to install NDK $NDK_VERSION"
+          exit 1
+
       - run: |
           sudo apt-get update -y
           sudo apt-get install -y ninja-build libgtk-3-dev cmake clang pkg-config
